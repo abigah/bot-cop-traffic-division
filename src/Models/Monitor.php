@@ -37,6 +37,14 @@ class Monitor extends Model
     public ?int $lastResponseTimeMs = null;
 
     /**
+     * Uptime news kept back while a delivery replays: whether this monitor was
+     * alerting when holding began, and what would have been told since.
+     *
+     * @var array{alerting: bool, failed: bool, recovered: bool}|null
+     */
+    protected ?array $heldNotices = null;
+
+    /**
      * The table's defaults, repeated here so a monitor that has not been
      * reloaded still answers for its own status.
      *
@@ -301,10 +309,73 @@ class Monitor extends Model
         }
 
         if ($alerting) {
-            event(new UptimeCheckFailed($this));
+            $this->tell(new UptimeCheckFailed($this));
         }
 
         return $check;
+    }
+
+    /**
+     * Keep the uptime news from here on, rather than telling anybody yet.
+     *
+     * A delivery can carry hours of results at once — a prober that buffered
+     * while it could not reach this application. Replayed one at a time, every
+     * outage and every recovery in it would page somebody, long after most of
+     * them were over. While notices are held, every result is still recorded,
+     * counted and turned into incidents exactly as before; only the telling
+     * waits for releaseNotices().
+     */
+    public function holdNotices(): void
+    {
+        $this->heldNotices ??= [
+            'alerting' => $this->uptime_check_failed_event_fired_on_date !== null,
+            'failed' => false,
+            'recovered' => false,
+        ];
+    }
+
+    /**
+     * Tell at most one thing about everything replayed since holdNotices().
+     *
+     * The news is the difference between the two ends, not the path between
+     * them: a monitor that started alerting has failed, one that stopped has
+     * recovered, and one that flipped down and up and down again in the middle
+     * is where it was and nobody needs telling. The one exception is an outage
+     * that simply went on, alerting at both ends with the resend interval
+     * reached in between — that is still news, once.
+     */
+    public function releaseNotices(): void
+    {
+        $held = $this->heldNotices;
+        $this->heldNotices = null;
+
+        if ($held === null) {
+            return;
+        }
+
+        $alerting = $this->uptime_check_failed_event_fired_on_date !== null;
+
+        $notice = match (true) {
+            ! $held['alerting'] && $alerting => new UptimeCheckFailed($this),
+            $held['alerting'] && ! $alerting => new UptimeCheckRecovered($this),
+            $alerting && $held['failed'] && ! $held['recovered'] => new UptimeCheckFailed($this),
+            default => null,
+        };
+
+        if ($notice !== null) {
+            event($notice);
+        }
+    }
+
+    protected function tell(UptimeCheckFailed|UptimeCheckRecovered $notice): void
+    {
+        if ($this->heldNotices === null) {
+            event($notice);
+
+            return;
+        }
+
+        $this->heldNotices[$notice instanceof UptimeCheckFailed ? 'failed' : 'recovered'] = true;
     }
 
     /**
@@ -357,7 +428,7 @@ class Monitor extends Model
         $this->save();
 
         if ($wasAlerting) {
-            event(new UptimeCheckRecovered($this));
+            $this->tell(new UptimeCheckRecovered($this));
         }
     }
 

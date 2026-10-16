@@ -12,6 +12,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Throwable;
 
 /**
  * `POST /monitoring/results`
@@ -59,15 +60,63 @@ class ResultsController
          | checks in the same second still have one true order.
          */
         $results = collect($payload['results'])
-            ->sortBy([
-                fn (array $row) => Carbon::parse($row['checked_at'])->getTimestamp(),
-                fn (array $row) => $row['check_id'],
-            ])
+            ->sort(fn (array $a, array $b) => [Carbon::parse($a['checked_at'])->getTimestamp(), $a['check_id']]
+                <=> [Carbon::parse($b['checked_at'])->getTimestamp(), $b['check_id']])
             ->values();
 
         $accepted = 0;
         $acceptedThrough = null;
 
+        /*
+         | One delivery is told as one piece of news per monitor, however much
+         | history it carries. A prober that could not deliver for hours sends
+         | the whole backlog at once, and replaying its every outage and
+         | recovery as a page is a flood about things already over. Everything
+         | is still recorded as it happened; only the telling is decided once,
+         | from where each monitor started and where it ended up.
+         */
+        $monitors->each->holdNotices();
+
+        try {
+            $this->replay($results, $monitors, $prober, $agreement, $accepted, $acceptedThrough);
+        } finally {
+            // Whatever was recorded is told, even if the batch stopped short.
+            // Every check is already written, so a listener that fails must not
+            // keep the others from hearing, nor turn the delivery into a
+            // retry that would replay as nothing anyway.
+            $monitors->each(function (Monitor $monitor): void {
+                try {
+                    $monitor->releaseNotices();
+                } catch (Throwable $exception) {
+                    report($exception);
+                }
+            });
+        }
+
+        $this->recordGaps($payload['dropped'] ?? [], $monitors, $prober['id']);
+        $this->recordClamps($payload['clamped'] ?? [], $monitors);
+        $this->recordUsage($payload['usage'] ?? null, $prober['id']);
+
+        return response()->json([
+            'schema' => Monitoring::schemaVersion(),
+            'accepted' => $accepted,
+            'accepted_through' => $acceptedThrough,
+        ]);
+    }
+
+    /**
+     * @param  Collection<int, array<string, mixed>>  $results
+     * @param  Collection<string, Monitor>  $monitors
+     * @param  array<string, string>  $prober
+     */
+    protected function replay(
+        Collection $results,
+        Collection $monitors,
+        array $prober,
+        AgreementRule $agreement,
+        int &$accepted,
+        ?string &$acceptedThrough,
+    ): void {
         foreach ($results as $row) {
             $monitor = $monitors->get((string) $row['monitor_id']);
 
@@ -93,16 +142,6 @@ class ResultsController
                 $acceptedThrough = $result->checkId;
             }
         }
-
-        $this->recordGaps($payload['dropped'] ?? [], $monitors, $prober['id']);
-        $this->recordClamps($payload['clamped'] ?? [], $monitors);
-        $this->recordUsage($payload['usage'] ?? null, $prober['id']);
-
-        return response()->json([
-            'schema' => Monitoring::schemaVersion(),
-            'accepted' => $accepted,
-            'accepted_through' => $acceptedThrough,
-        ]);
     }
 
     /**
