@@ -108,36 +108,43 @@ class Monitor extends Model
         return $query->where('uptime_status', UptimeStatus::DOWN->value);
     }
 
+    /** @return BelongsTo<Model, $this> */
     public function site(): BelongsTo
     {
         return $this->belongsTo(config('monitoring.site_model'), 'site_id');
     }
 
+    /** @return HasMany<MonitorCheck, $this> */
     public function checks(): HasMany
     {
         return $this->hasMany(MonitorCheck::class);
     }
 
+    /** @return HasMany<MonitorCheckAggregate, $this> */
     public function checkAggregates(): HasMany
     {
         return $this->hasMany(MonitorCheckAggregate::class);
     }
 
+    /** @return HasMany<MonitorIncident, $this> */
     public function incidents(): HasMany
     {
         return $this->hasMany(MonitorIncident::class);
     }
 
+    /** @return HasMany<MonitorDeployment, $this> */
     public function deployments(): HasMany
     {
         return $this->hasMany(MonitorDeployment::class);
     }
 
+    /** @return HasMany<MonitorForgeSite, $this> */
     public function forgeSites(): HasMany
     {
         return $this->hasMany(MonitorForgeSite::class);
     }
 
+    /** @return HasMany<MonitorDnsLookup, $this> */
     public function dnsLookups(): HasMany
     {
         return $this->hasMany(MonitorDnsLookup::class);
@@ -146,12 +153,15 @@ class Monitor extends Model
     /**
      * Stretches of checking that were performed but never arrived. A gap that
      * is visible is a gap nobody mistakes for uptime.
+     *
+     * @return HasMany<MonitorCheckGap, $this>
      */
     public function checkGaps(): HasMany
     {
         return $this->hasMany(MonitorCheckGap::class);
     }
 
+    /** @return HasMany<MonitorNotificationPreference, $this> */
     public function notificationPreferences(): HasMany
     {
         return $this->hasMany(MonitorNotificationPreference::class);

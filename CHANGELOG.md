@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.1.16
+
+**Monitor's relations name their models.** `Monitor`'s relations now declare
+generic return types, such as `HasMany<MonitorIncident, $this>`, so a host's
+static analysis can see the related model's scopes, for example
+`$monitor->incidents()->active()` inside an eager-load constraint. Larastan 3.15
+types those constraints from the relation's declared return type and otherwise
+reports the scope as undefined.
+
 ## v0.1.14
 
 **The dashboard looks across every owner someone belongs to.** A host whose
