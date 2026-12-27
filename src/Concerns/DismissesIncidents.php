@@ -31,8 +31,8 @@ trait DismissesIncidents
         ]);
 
         // The id came from the browser, so it is only ever honoured when it
-        // names an incident on one of this owner's monitors.
-        $incident = MonitorQuery::forCurrentOwner()->findIncident($this->dismissingIncidentId);
+        // names an incident on a monitor of one of the owners being listed.
+        $incident = MonitorQuery::forListedOwners()->findIncident($this->dismissingIncidentId);
 
         if (! $incident) {
             $this->showDismissModal = false;

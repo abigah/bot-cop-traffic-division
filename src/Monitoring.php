@@ -50,6 +50,8 @@ class Monitoring
 
     protected ?Closure $urlResolver = null;
 
+    protected bool $listsAcrossOwners = false;
+
     public function resolveCurrentOwnerUsing(Closure $resolver): void
     {
         $this->currentOwnerResolver = $resolver;
@@ -62,6 +64,39 @@ class Monitoring
     public function resolveDashboardOwnersUsing(Closure $resolver): void
     {
         $this->dashboardOwnersResolver = $resolver;
+    }
+
+    /**
+     * Have the Sites and Incidents screens list across the same owners as the
+     * dashboard, rather than the current owner alone. Off by default, so a
+     * host opts in once its dashboard owners are people allowed to act on
+     * every one of those owners' sites.
+     */
+    public function listAcrossOwners(bool $across = true): void
+    {
+        $this->listsAcrossOwners = $across;
+    }
+
+    public function listsAcrossOwners(): bool
+    {
+        return $this->listsAcrossOwners;
+    }
+
+    /**
+     * The owners the Sites and Incidents screens list: the dashboard's when the
+     * host has opted in, otherwise the current owner alone.
+     *
+     * @return Collection<int, mixed>
+     */
+    public function listedOwners(): Collection
+    {
+        if ($this->listsAcrossOwners) {
+            return $this->dashboardOwners();
+        }
+
+        $current = $this->currentOwner();
+
+        return $current === null ? collect() : collect([$current]);
     }
 
     /**

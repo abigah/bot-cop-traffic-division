@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.1.17
+
+**Sites and Incidents can list across every owner.** A host that calls
+`Monitoring::listAcrossOwners()` gets the Sites and Incidents pages scoped to
+the same owners as the dashboard (`resolveDashboardOwnersUsing`), each row
+labelled with its owner and linked through `resolveOwnerUrlUsing`. Every action
+on an existing record checks that its owner is one of those listed, a monitor
+added in bulk belongs to its site's owner, and a new site still goes to the
+current owner, which the form names. Without the call, both pages show the
+current owner alone, as before.
+
 ## v0.1.16
 
 **Monitor's relations name their models.** `Monitor`'s relations now declare

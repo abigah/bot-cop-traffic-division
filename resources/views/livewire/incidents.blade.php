@@ -47,9 +47,13 @@
                 @forelse ($incidents as $incident)
                     <flux:table.row>
                         <flux:table.cell>
-                            <flux:link href="{{ route('monitoring.monitor.history', ['monitor' => $incident->monitor_id]) }}">
+                            @php($owner = $ownerOfMonitor($incident->monitor))
+                            <flux:link href="{{ $urlOnOwner($owner, route('monitoring.monitor.history', ['monitor' => $incident->monitor_id])) }}">
                                 {{ $incident->monitor?->url }}
                             </flux:link>
+                            @if ($showsOwners && $owner)
+                                <flux:text variant="subtle" class="text-xs">{{ $owner->name }}</flux:text>
+                            @endif
                         </flux:table.cell>
                         <flux:table.cell class="whitespace-nowrap">
                             {{ $incident->started_at->diffForHumans() }}

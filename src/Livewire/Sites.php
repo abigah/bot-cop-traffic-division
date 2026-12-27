@@ -89,7 +89,7 @@ class Sites extends Component
             'bulkForm.look_for_string' => ['nullable', 'string', 'max:255'],
         ])['bulkForm'];
 
-        $query = MonitorQuery::forCurrentOwner();
+        $ownerOfSite = $this->siteOwnerKeys(MonitorQuery::forListedOwners());
 
         foreach ($this->selectedSites() as $site) {
             $host = $this->hostFor($site);
@@ -103,7 +103,7 @@ class Sites extends Component
             Monitor::updateOrCreate(
                 ['site_id' => $site->getKey(), 'url' => $host.$data['path']],
                 [
-                    'owner_id' => $query->ownerKey(),
+                    'owner_id' => $ownerOfSite->get($site->getKey()),
                     'uptime_check_interval_in_minutes' => (int) $data['interval'],
                     'critical' => (bool) $data['critical'],
                     'look_for_string' => $data['look_for_string'] ?? '',
@@ -127,7 +127,7 @@ class Sites extends Component
 
         Monitor::query()
             ->whereIn('site_id', $siteIds)
-            ->where('owner_id', MonitorQuery::forCurrentOwner()->ownerKey())
+            ->whereIn('owner_id', MonitorQuery::forListedOwners()->ownerKeys())
             ->update(['critical' => $critical]);
 
         $this->selected = [];
@@ -146,14 +146,14 @@ class Sites extends Component
     }
 
     /**
-     * The selection, narrowed to sites this owner actually holds — the ids came
-     * from checkboxes in a browser.
+     * The selection, narrowed to sites the listed owners actually hold — the
+     * ids came from checkboxes in a browser.
      *
      * @return Collection<int, Model>
      */
     protected function selectedSites(): Collection
     {
-        $query = MonitorQuery::forCurrentOwner();
+        $query = MonitorQuery::forListedOwners();
 
         return collect($this->selected)
             ->map(fn ($id) => $query->findSite($id))
@@ -181,18 +181,39 @@ class Sites extends Component
             : null;
     }
 
+    /**
+     * Each listed site's owner key, keyed by the site's key.
+     *
+     * @return Collection<array-key, mixed>
+     */
+    protected function siteOwnerKeys(MonitorQuery $query): Collection
+    {
+        return $query->sitesByOwner()
+            ->flatMap(fn (Collection $sites, mixed $ownerKey): array => $sites->map(fn (Model $site): array => [$site->getKey(), $ownerKey])->all())
+            ->mapWithKeys(fn (array $siteOwner): array => [$siteOwner[0] => $siteOwner[1]]);
+    }
+
     public function render(): View
     {
+        $owners = Monitoring::listedOwners()->keyBy(fn ($owner) => $owner->getKey());
+        $query = MonitorQuery::forListedOwners();
+
         return view('monitoring::livewire.sites', [
-            'sites' => $this->sites(),
-            'summary' => MonitorQuery::forCurrentOwner()->summary(),
+            'sites' => $this->sites($query, $owners),
+            'summary' => $query->summary(),
+            'showsOwners' => $owners->count() > 1,
+            'currentOwner' => Monitoring::currentOwner(),
+            'urlOnOwner' => fn ($owner, string $url): string => Monitoring::urlOnOwner($owner, $url),
         ]);
     }
 
-    /** @return Collection<int, array<string, mixed>> */
-    protected function sites(): Collection
+    /**
+     * @param  Collection<array-key, mixed>  $owners
+     * @return Collection<int, array<string, mixed>>
+     */
+    protected function sites(MonitorQuery $query, Collection $owners): Collection
     {
-        $query = MonitorQuery::forCurrentOwner();
+        $ownerOfSite = $this->siteOwnerKeys($query);
         $sites = $query->sites();
         $siteIds = $sites->map(fn (Model $site) => $site->getKey())->all();
 
@@ -207,12 +228,15 @@ class Sites extends Component
             ->groupBy('site_id');
 
         return $sites
-            ->map(fn (Model $site) => $this->summarise(
-                $site,
-                $monitors->get($site->getKey(), collect()),
-                $heartbeats->get($site->getKey(), collect()),
-                $errors->get($site->getKey(), collect()),
-            ))
+            ->map(fn (Model $site) => [
+                ...$this->summarise(
+                    $site,
+                    $monitors->get($site->getKey(), collect()),
+                    $heartbeats->get($site->getKey(), collect()),
+                    $errors->get($site->getKey(), collect()),
+                ),
+                'owner' => $owners->get($ownerOfSite->get($site->getKey())),
+            ])
             ->filter(fn (array $row) => $this->matchesSearch($row) && $this->matchesFilter($row))
             ->sortBy([
                 // Anything wrong comes first. A list you have to scroll to find
@@ -281,6 +305,7 @@ class Sites extends Component
         $needle = mb_strtolower($this->search);
 
         return str_contains(mb_strtolower($row['name']), $needle)
+            || str_contains(mb_strtolower((string) ($row['owner']->name ?? '')), $needle)
             || $row['monitors']->contains(fn (Monitor $monitor) => str_contains(mb_strtolower((string) $monitor->url), $needle));
     }
 

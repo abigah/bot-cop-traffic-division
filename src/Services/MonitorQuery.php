@@ -73,6 +73,20 @@ class MonitorQuery
     }
 
     /**
+     * Scope to the owners the Sites and Incidents screens list: every
+     * dashboard owner when the host has opted in with
+     * Monitoring::listAcrossOwners(), otherwise the current owner alone.
+     */
+    public static function forListedOwners(): self
+    {
+        if (! Monitoring::listsAcrossOwners()) {
+            return self::forCurrentOwner();
+        }
+
+        return self::forOwners(Monitoring::listedOwners()->map(fn (mixed $owner): mixed => $owner->getKey()));
+    }
+
+    /**
      * The one owner this query is scoped to, which is who a new record belongs
      * to.
      */

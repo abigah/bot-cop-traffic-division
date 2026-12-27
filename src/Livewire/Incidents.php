@@ -3,6 +3,7 @@
 namespace Abigah\BotCopTrafficDivision\Livewire;
 
 use Abigah\BotCopTrafficDivision\Concerns\DismissesIncidents;
+use Abigah\BotCopTrafficDivision\Facades\Monitoring;
 use Abigah\BotCopTrafficDivision\Services\MonitorQuery;
 use Illuminate\View\View;
 use Livewire\Component;
@@ -31,9 +32,13 @@ class Incidents extends Component
 
     public function render(): View
     {
-        $query = MonitorQuery::forCurrentOwner();
+        $owners = Monitoring::listedOwners()->keyBy(fn ($owner) => $owner->getKey());
+        $query = MonitorQuery::forListedOwners();
 
         return view('monitoring::livewire.incidents', [
+            'showsOwners' => $owners->count() > 1,
+            'ownerOfMonitor' => fn ($monitor) => $owners->get($monitor?->owner_id),
+            'urlOnOwner' => fn ($owner, string $url): string => Monitoring::urlOnOwner($owner, $url),
             'incidents' => $query->incidents($this->filter === 'all' ? null : $this->filter)
                 ->with('monitor')
                 ->paginate(20),

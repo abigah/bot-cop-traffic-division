@@ -10,7 +10,7 @@
         </div>
 
         <div class="flex items-center gap-3">
-            <flux:input wire:model.live.debounce.300ms="search" placeholder="Search sites or URLs" icon="magnifying-glass" size="sm" class="w-56" />
+            <flux:input wire:model.live.debounce.300ms="search" placeholder="{{ $showsOwners ? 'Search sites, URLs or owners' : 'Search sites or URLs' }}" icon="magnifying-glass" size="sm" class="w-56" />
 
             <flux:select wire:model.live="filter" size="sm" class="w-40">
                 <flux:select.option value="all">All sites</flux:select.option>
@@ -54,7 +54,7 @@
                     <div class="flex items-center gap-2">
                         <flux:checkbox wire:model.live="selected" value="{{ $row['id'] }}" />
 
-                        <flux:link href="{{ route('monitoring.site', ['site' => $row['id']]) }}" variant="ghost">
+                        <flux:link href="{{ $urlOnOwner($row['owner'], route('monitoring.site', ['site' => $row['id']])) }}" variant="ghost">
                             <flux:heading size="lg">{{ $row['name'] }}</flux:heading>
                         </flux:link>
 
@@ -74,6 +74,9 @@
                     </div>
 
                     <flux:text variant="subtle" class="text-xs">
+                        @if ($showsOwners && $row['owner'])
+                            {{ $row['owner']->name }} ·
+                        @endif
                         {{ $row['monitor_count'] }} {{ Str::plural('monitor', $row['monitor_count']) }}
                         ({{ $row['critical_count'] }} critical{{ $row['paused_count'] ? ", {$row['paused_count']} paused" : '' }})
                     </flux:text>
@@ -150,6 +153,10 @@
 
     <flux:modal wire:model="showSiteForm" class="space-y-4">
         <flux:heading size="lg">Add a site</flux:heading>
+
+        @if ($showsOwners && $currentOwner)
+            <flux:text variant="subtle">It will belong to {{ $currentOwner->name }}.</flux:text>
+        @endif
 
         <flux:input
             wire:model="newSiteName"
